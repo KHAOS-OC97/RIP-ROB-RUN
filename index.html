@@ -288,6 +288,56 @@ textarea{font:inherit}
 .auth-bar .who{color:var(--mut);font-size:.9rem}
 .auth-bar .who b{color:var(--tx)}
 
+
+
+/* ===== NAVEGAÇÃO RIP: SIDEBAR DESKTOP + MENU RESPONSIVO ===== */
+main{max-width:1440px;width:100%;padding:20px clamp(14px,2.2vw,30px) 48px}
+.rip-banner{max-height:205px}
+.app-layout{display:grid;grid-template-columns:232px minmax(0,1fr);gap:20px;align-items:start;margin-top:14px}
+.workspace{min-width:0;max-width:1080px;width:100%}
+.sidebar{position:sticky;top:16px;align-self:start;min-width:0;padding:14px 12px 12px;border:1px solid rgba(151,75,190,.32);border-radius:18px;background:linear-gradient(155deg,rgba(24,15,34,.98),rgba(10,8,17,.98));box-shadow:0 14px 36px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.035)}
+.sidebar-brand{display:flex;align-items:center;gap:11px;padding:4px 5px 15px;border-bottom:1px solid rgba(160,91,190,.2)}
+.sidebar-brand-mark{width:45px;height:45px;display:grid;place-items:center;flex:none;border-radius:13px;border:1px solid rgba(197,103,255,.65);background:linear-gradient(135deg,rgba(255,48,79,.22),rgba(146,43,255,.28));color:#fff;font-size:1.08rem;font-weight:950;font-style:italic;letter-spacing:-.06em;text-shadow:0 0 12px rgba(194,87,255,.6);box-shadow:0 0 18px rgba(146,43,255,.15)}
+.sidebar-brand-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sidebar-brand-copy strong{color:#f6efff;font-size:.9rem;letter-spacing:.09em}
+.sidebar-brand-copy small{color:#b78bd4;font-size:.68rem;letter-spacing:.15em}
+.sidebar-label{margin:16px 8px 8px;color:#927da2;font-size:.67rem;font-weight:800;letter-spacing:.16em}
+.tabs{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;position:static;z-index:auto;overflow:visible;background:transparent}
+.tabs button{display:flex;align-items:center;justify-content:flex-start;gap:11px;flex:0 0 auto;width:100%;min-width:0;min-height:46px;padding:10px 11px;border:1px solid transparent;border-radius:11px;background:transparent;color:#b8a9c5;text-align:left;font:inherit;font-size:.9rem;font-weight:650;cursor:pointer;transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+.tabs button:hover{color:#fff;background:rgba(255,255,255,.045);border-color:rgba(172,112,204,.22);transform:translateX(2px)}
+.tabs button[aria-selected="true"]{color:#fff;border-color:rgba(190,102,255,.62);background:linear-gradient(105deg,rgba(255,48,79,.19),rgba(146,43,255,.2));box-shadow:inset 3px 0 0 #ff405c,0 5px 18px rgba(103,35,146,.12)}
+.tabs button[hidden]{display:none!important}
+.nav-ico{width:25px;height:25px;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:1.05rem}
+.nav-ico.tabic{width:25px;height:25px;margin:0;border-radius:7px;background-size:contain}
+.sidebar-footer{display:flex;align-items:center;gap:8px;margin:15px 5px 2px;padding:12px 6px 3px;border-top:1px solid rgba(160,91,190,.2);color:#8e7b9e;font-size:.62rem;font-weight:800;letter-spacing:.12em;white-space:nowrap}
+.sidebar-live-dot{width:7px;height:7px;border-radius:50%;background:#b84cff;box-shadow:0 0 9px #b84cff;flex:none}
+/* Mantém o destaque de tutorial visível na navegação lateral. */
+.tabs button.tourhl{outline:3px solid #ffc933;outline-offset:2px;z-index:130}
+@media(max-width:900px){
+  .app-layout{grid-template-columns:200px minmax(0,1fr);gap:14px}
+  .sidebar{padding:12px 9px}
+  .tabs button{font-size:.85rem;min-height:43px}
+}
+@media(max-width:740px){
+  main{padding:12px 11px 34px}
+  .app-layout{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px}
+  .sidebar{position:relative;top:auto;padding:10px;border-radius:15px}
+  .sidebar-brand{padding:2px 4px 10px}
+  .sidebar-brand-mark{width:38px;height:38px;border-radius:11px}
+  .sidebar-label{margin:10px 5px 7px}
+  .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .tabs button{min-height:42px;padding:8px 9px;font-size:.82rem;gap:8px}
+  .tabs button:hover{transform:none}
+  .nav-ico{width:22px;height:22px;font-size:1rem}
+  .sidebar-footer{margin-top:10px;padding-top:9px}
+  .rip-banner{max-height:125px;border-radius:12px;margin-bottom:13px}
+}
+@media(max-width:380px){
+  .tabs button{font-size:.76rem;padding:8px 7px;gap:6px}
+  .nav-ico{width:20px;height:20px;font-size:.92rem}
+  .sidebar-brand-copy strong{font-size:.82rem}
+}
+
 </style></head><body>
 <div class="auth-gate" id="authGate" hidden>
   <div class="auth-card">
@@ -320,7 +370,25 @@ textarea{font:inherit}
 <span class="who">Conta: <b id="authWho">—</b></span>
 <button class="b g" type="button" id="authLogout" style="padding:8px 14px;font-size:.85rem">Sair</button>
 </div>
-<nav class="tabs" role="tablist" aria-label="Seções"><button role="tab" data-tab="estufa" aria-selected="true">💸 Renda passiva</button><button role="tab" data-tab="tax" aria-selected="false"><span class="tabic tgif-s" aria-hidden="true"></span>Imposto</button><button role="tab" data-tab="raid" aria-selected="false">🚨 Raid Server</button><button role="tab" data-tab="sala" aria-selected="false">👥 Sala</button><button role="tab" data-tab="rank" aria-selected="false">🏆 Ranking</button><button role="tab" data-tab="admin" aria-selected="false" id="adminTabBtn" hidden>🛡 Admin</button><button role="tab" data-tab="info" aria-selected="false">ℹ️ Info</button></nav>
+<div class="app-layout">
+<aside class="sidebar" aria-label="Navegação principal">
+  <div class="sidebar-brand">
+    <div class="sidebar-brand-mark">RIP</div>
+    <div class="sidebar-brand-copy"><strong>PAINEL RIP</strong><small>RISE IN POWER</small></div>
+  </div>
+  <div class="sidebar-label">NAVEGAÇÃO</div>
+  <nav class="tabs" role="tablist" aria-label="Seções">
+    <button role="tab" data-tab="estufa" aria-selected="true"><span class="nav-ico">💸</span><span>Renda passiva</span></button>
+    <button role="tab" data-tab="tax" aria-selected="false"><span class="nav-ico tabic tgif-s" aria-hidden="true"></span><span>Imposto</span></button>
+    <button role="tab" data-tab="raid" aria-selected="false"><span class="nav-ico">🚨</span><span>Raid Server</span></button>
+    <button role="tab" data-tab="sala" aria-selected="false"><span class="nav-ico">👥</span><span>Sala</span></button>
+    <button role="tab" data-tab="rank" aria-selected="false"><span class="nav-ico">🏆</span><span>Ranking</span></button>
+    <button role="tab" data-tab="admin" aria-selected="false" id="adminTabBtn" hidden><span class="nav-ico">🛡️</span><span>Admin</span></button>
+    <button role="tab" data-tab="info" aria-selected="false"><span class="nav-ico">ℹ️</span><span>Info</span></button>
+  </nav>
+  <div class="sidebar-footer"><span class="sidebar-live-dot"></span><span>ONE CLAN. EVERY GAME.</span></div>
+</aside>
+<div class="workspace">
 <div class="raidbar" id="raidBar" hidden></div>
 <div class="raidbar taxbar" id="taxBar" hidden></div>
 <div class="raidbar sosbar" id="sosBar" hidden></div>
@@ -478,6 +546,8 @@ textarea{font:inherit}
 </section>
 </div>
 <div class="tab" id="tab-info"><section class="card"><h2>ℹ️ Sobre o painel</h2><div id="infoHead"></div></section><section class="card"><h2>Histórico de atualizações</h2><div id="infoLog"></div></section></div>
+</div><!-- /.workspace -->
+</div><!-- /.app-layout -->
 <div class="toast" id="toast" hidden></div>
 <div class="tour" id="tour" hidden></div>
 </main>
