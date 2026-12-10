@@ -390,6 +390,9 @@ textarea{font:inherit}
 <div class="toast" id="toast" hidden></div>
 <div class="tour" id="tour" hidden></div>
 </main>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script>
 (function(){
 var ITEMS=[{id:'fan',name:'Ventilador',pct:12,svg:'<circle cx="32" cy="32" r="4"/><path d="M32 28c-2-10-2-18 4-18s7 9-4 18zM36 32c10-2 18-2 18 4s-9 7-18-4zM32 36c2 10 2 18-4 18s-7-9 4-18zM28 32c-10 2-18 2-18-4s9-7 18 4z"/>'},
@@ -623,18 +626,128 @@ $('tab-raid').addEventListener('click',function(e){var el=e.target.closest('[dat
 $('tab-raid').addEventListener('change',function(e){var el=e.target;if(el.dataset&&el.dataset.a==='plt'){var p=getPlan();p.forEach(function(x){if(x.id===el.dataset.i)x.done=el.checked});save();planUI()}});
 $('tab-raid').addEventListener('keydown',function(e){if(e.key!=='Enter')return;if(e.target.id==='planTxt'){var tx=e.target.value.trim();if(tx){getPlan().push({id:'c'+Date.now(),g:$('planGrp').value,t:tx.slice(0,80),done:false});save();planUI()}}});
 
-/* --- sala e ranking (banco compartilhado do Claude) --- */
+/* --- sala e ranking (Firebase Realtime Database) --- */
 var dbm=null,uid=null,rooms=[],roomState='loading',canWrite=true,lastPub='',pubT;
+
+/* Firebase RTDB do clã RIP — só precisa da URL se as regras permitirem leitura/escrita.
+   No Console: Realtime Database → Rules → publica as regras abaixo (ou com auth).
+   {
+     "rules": {
+       ".read": true,
+       ".write": true
+     }
+   }
+   Depois podes apertar as regras. Opcional: cola o firebaseConfig completo se fores usar Auth. */
+var FIREBASE_DB_URL='https://rob-run-rip-default-rtdb.firebaseio.com';
+var FIREBASE_CONFIG={
+  apiKey:'',
+  authDomain:'',
+  databaseURL:FIREBASE_DB_URL,
+  projectId:'rob-run-rip',
+  storageBucket:'',
+  messagingSenderId:'',
+  appId:''
+};
+
+function fbUid(){
+  try{
+    var k='rip_fb_uid',u=localStorage.getItem(k);
+    if(!u){u='u'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);localStorage.setItem(k,u)}
+    return u;
+  }catch(e){return 'u'+Date.now().toString(36)}
+}
+
+function makeRestDb(base){
+  base=(base||FIREBASE_DB_URL).replace(/\/$/,'');
+  function put(path,data){
+    return fetch(base+'/'+path+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(function(r){
+      if(!r.ok)return r.text().then(function(t){var e=new Error(t||('HTTP '+r.status));e.code=r.status===401||r.status===403?'PERMISSION_DENIED':'HTTP_'+r.status;throw e});
+      return r.json();
+    });
+  }
+  function listen(name,onOk,onErr){
+    var stopped=false,timer=null;
+    function pull(){
+      if(stopped)return;
+      fetch(base+'/'+name+'.json',{cache:'no-store'}).then(function(r){
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        return r.json();
+      }).then(function(val){
+        var docs=[];
+        if(val&&typeof val==='object'){
+          Object.keys(val).forEach(function(k){docs.push({id:k,d:val[k]||{}})});
+        }
+        try{onOk({docs:docs})}catch(e){}
+      }).catch(function(err){if(onErr)try{onErr(err)}catch(e){}});
+    }
+    pull();
+    timer=setInterval(pull,3500);
+    return function(){stopped=true;if(timer)clearInterval(timer)};
+  }
+  return{
+    doc:function(path){return{set:function(data){return put(path,data)}}},
+    collection:function(name){return{onSnapshot:function(onOk,onErr){return listen(name,onOk,onErr)}}}
+  };
+}
+
+function makeSdkDb(){
+  var root=firebase.database().ref();
+  return{
+    doc:function(path){return{set:function(data){return root.child(path).set(data)}}},
+    collection:function(name){
+      return{onSnapshot:function(onOk,onErr){
+        var ref=root.child(name);
+        var handler=function(snap){
+          var docs=[];
+          snap.forEach(function(ch){docs.push({id:ch.key,d:ch.val()||{}})});
+          try{onOk({docs:docs})}catch(e){}
+        };
+        ref.on('value',handler,function(err){if(onErr)onErr(err)});
+        return function(){ref.off('value',handler)};
+      }};
+    }
+  };
+}
+
 function weekKey(){var d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function rollWeek(){var k=weekKey();if(st.wk.k!==k)st.wk={k:k,n:0,m:0}}
 function payload(){rollWeek();return{nick:st.nick,nt:st.nt,b:{g:st.b.g,p:st.b.p,y:st.b.y},on:{fan:!!st.on.fan,pump:!!st.on.pump,uv:!!st.on.uv},end:st.end||0,alarm:!!st.alarm,wk:st.wk.k,wn:st.wk.n,wm:Math.round(st.wk.m),tn:st.h.n,tm:Math.round(st.h.m),ach:Object.keys(st.ach),stat:st.stat||'on',pc:st.prof.c,pf:st.prof.f,pa:st.prof.a}}
 function pub(force){if(!dbm||!uid||!st.nick||!canWrite)return;clearTimeout(pubT);pubT=setTimeout(function(){var p=payload(),j=JSON.stringify(p);if(j===lastPub&&!force)return;lastPub=j;p.ts=Date.now();p.seen=Date.now();p.sos=st.sosOut||null;
- dbm.doc('room/'+uid).set(p).catch(function(e){if(e&&e.code==='invalid_argument'){canWrite=false;roomUI();rankUI()}else lastPub=''})},600)}
-function initDb(){try{if(!window.claude||!claude.use){roomState='off';return}
- Promise.all([claude.use('db'),claude.use('user')]).then(function(r){dbm=r[0];var u=r[1];if(!dbm||!u){roomState='off';roomUI();rankUI();return}
-  return u.id().then(function(id){uid=id;if(!uid){roomState='off';roomUI();rankUI();return}
-   roomState='on';subExtra();subExtra2();dbm.collection('room').onSnapshot(function(snap){rooms=snap.docs.map(function(d){return{id:d.id,d:d.data()||{}}});sosCheck();roomUI();rankUI()},function(){roomState='err';roomUI();rankUI()});
-   return Promise.resolve(u.can?u.can('data.write'):null).then(function(w){if(w===false)canWrite=false;roomUI();pub()})})}).catch(function(){roomState='off';roomUI();rankUI()})}catch(e){roomState='off'}}
+ dbm.doc('room/'+uid).set(p).catch(function(e){console.warn('pub',e);if(e&&(e.code==='PERMISSION_DENIED'||String(e.message||'').indexOf('Permission')>=0)){canWrite=false;roomUI();rankUI()}else lastPub=''})},600)}
+function startRoomListeners(){
+  roomState='on';canWrite=true;
+  subExtra();subExtra2();
+  dbm.collection('room').onSnapshot(function(snap){
+    rooms=snap.docs||[];
+    sosCheck();roomUI();rankUI();
+  },function(err){console.warn('room listen',err);roomState='err';roomUI();rankUI()});
+  roomUI();rankUI();pub(true);
+}
+function initDb(){try{
+  uid=fbUid();
+  // Prefer SDK se config completa + scripts carregados
+  if(FIREBASE_CONFIG.apiKey&&typeof firebase!=='undefined'){
+    try{
+      if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+      dbm=makeSdkDb();
+      firebase.auth().onAuthStateChanged(function(user){
+        if(!user){firebase.auth().signInAnonymously().catch(function(e){console.warn(e);roomState='err';roomUI();rankUI()});return}
+        uid=user.uid;startRoomListeners();
+      });
+      return;
+    }catch(e){console.warn('sdk fail, REST',e)}
+  }
+  // REST (só URL do RTDB) — funciona com regras abertas
+  dbm=makeRestDb(FIREBASE_DB_URL);
+  // teste rápido de leitura
+  fetch(FIREBASE_DB_URL.replace(/\/$/,'')+'/.json?shallow=true',{cache:'no-store'}).then(function(r){
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    startRoomListeners();
+  }).catch(function(err){
+    console.warn('firebase offline',err);
+    roomState='err';roomUI();rankUI();
+  });
+}catch(e){console.warn(e);roomState='off';roomUI();rankUI()}}
 function nickForm(){return'<p class="note">Escolha um nickname para entrar na sala. Ele é obrigatório e fica visível para todos da turma.</p><div class="inrow"><input id="nickIn" type="text" maxlength="20" placeholder="Seu nickname (ex.: Khaos)" autocomplete="off"><button class="b" data-a="nickgo">Entrar</button></div><p class="status-note" id="nickMsg"></p>'}
 function dotsHtml(b){var o='';RAR.forEach(function(x){if(+b[x.k])o+='<i style="background:'+x.c+'"></i><span>'+(+b[x.k])+'</span>'});return o||'<small>sem arbustos</small>'}
 function stDot(d){var live=(Date.now()-(+d.seen||+d.ts||0))<300000,s=live?(d.stat||'on'):'off',lb={on:'Online',busy:'Ocupado',away:'Ausente',off:'Offline'};return'<span class="sdot s-'+s+'" title="'+lb[s]+'"></span>'}
@@ -645,7 +758,7 @@ function roomUI(){var box=$('roomBox');if(!box)return;var h='';
   if(roomState==='on'){rooms.forEach(function(r){if(r.id!==uid)list.push(r)})}
   h+='<div class="hd2" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="note">Conectado como <b>'+esc(st.nick)+'</b></span><button class="sm" style="width:auto;padding:0 12px;font-size:.85rem" data-a="nickchg">Trocar nick</button></div>';
   if(roomState==='loading')h+='<p class="note">Conectando à sala…</p>';
-  else if(roomState!=='on')h+='<div class="swbox" style="--stage:#ffb020">'+(IS_CLAUDE?"A sala só funciona para quem abre o link logado no Claude e foi convidado como Colaborador (Contributor) pelo dono. Fora disso, a página funciona normalmente, só sem a sala. Abaixo está apenas a sua estufa.":'A turma ao vivo (sala, mural, metas, agenda, enquetes, agiota, SOS e ranking online) precisa de um servidor e não está disponível nesta versão do site. O resto do painel funciona normalmente. Abaixo está apenas a sua estufa.')+'</div>';
+  else if(roomState!=='on')h+='<div class="swbox" style="--stage:#ffb020">'+(roomState==='loading'?(en()?'Connecting to the crew room…':'A conectar à sala da turma…'):roomState==='err'?(en()?'Could not reach Firebase. In the Firebase Console open Realtime Database → Rules and allow read/write (at least for testing). Check the browser console for details.':'Não deu para ligar ao Firebase. No Console do Firebase abre Realtime Database → Rules e permite leitura/escrita (pelo menos para testar). Vê a consola do browser para detalhes.'):(IS_CLAUDE?"A sala só funciona para quem abre o link logado no Claude e foi convidado como Colaborador (Contributor) pelo dono. Fora disso, a página funciona normalmente, só sem a sala. Abaixo está apenas a sua estufa.":'A turma ao vivo precisa do Firebase. Confirma as Rules do banco e a ligação à internet. O resto do painel funciona normalmente.'))+'</div>';
   else if(!canWrite)h+='<div class="swbox" style="--stage:#ffb020">Você está como visualizador: dá para ver a turma, mas peça ao dono para te convidar como Colaborador (Contributor) para aparecer na sala.</div>';
   h+=memberCard(uid||'me',Object.assign(payload(),{seen:Date.now()}),true);
   list.sort(function(a,b){var ea=(+a.d.end||0),eb=(+b.d.end||0);return(ea||9e15)-(eb||9e15)});
@@ -769,7 +882,7 @@ function wallUI(){var box=$('wallBox');if(!box)return;var h='';
  var all=[];walls.forEach(function(w){(w.d.msgs||[]).forEach(function(m){all.push({u:w.id,n:w.d.nick||'?',m:m})})});all.sort(function(a,b){return b.m.ts-a.m.ts});
  h+=all.length?all.slice(0,30).map(function(x){return'<div class="wp"><div class="wh"><b>'+esc(x.n)+'</b><small>'+ago(x.m.ts)+'</small>'+(x.u===uid?'<button class="sm" data-a="wdel" data-i="'+esc(x.m.id)+'" title="Apagar">✕</button>':'')+'</div><div>'+esc(x.m.t)+'</div></div>'}).join(''):'<p class="note" style="margin-top:10px">Nenhum recado ainda.</p>';
  box.innerHTML=h}
-function saveWall(msgs){if(!dbm||!uid)return;dbm.doc('wall/'+uid).set({nick:st.nick,msgs:msgs}).catch(function(e){if(e&&e.code==='invalid_argument'){canWrite=false;roomUI()}})}
+function saveWall(msgs){if(!dbm||!uid)return;dbm.doc('wall/'+uid).set({nick:st.nick,msgs:msgs}).catch(function(e){if(e&&(e.code==='invalid_argument'||e.code==='PERMISSION_DENIED')){canWrite=false;roomUI()}})}
 var lastPost=0;
 function wallPost(){var el=$('wallTxt'),t=(el&&el.value||'').trim().slice(0,140);if(!t||Date.now()-lastPost<4000)return;lastPost=Date.now();var d=myDoc(walls),ms=((d&&d.msgs)||[]).slice();ms.push({id:'m'+Date.now(),t:t,ts:Date.now()});saveWall(ms.slice(-8));el.value=''}
 $('wallBox').addEventListener('click',function(e){var el=e.target.closest('[data-a]');if(!el)return;if(el.dataset.a==='wpost')wallPost();else if(el.dataset.a==='wdel'){var d=myDoc(walls),ms=((d&&d.msgs)||[]).filter(function(m){return m.id!==el.dataset.i});saveWall(ms)}});
@@ -793,7 +906,7 @@ function goalsUI(){var box=$('goalBox');if(!box)return;var ae=document.activeEle
  if(dn.length)h+='<div class="grp">Concluídas</div>'+dn.map(function(x){return goalCard(x,tot)}).join('');
  if(st.nick&&canWrite)h+='<div class="grp">Nova meta</div><div class="inrow"><input id="gTitle" type="text" maxlength="50" placeholder="Nome (ex.: Assentamento lvl 2)"></div><div class="inrow"><select class="sel" id="gKind" style="flex:1"><option value="mm">Dinheiro · lançar depósitos</option><option value="m">Dinheiro · automático (colheitas da semana)</option><option value="n">Colheitas · automático (semana)</option></select></div><div class="inrow"><input id="gTarget" type="text" placeholder="Valor da meta (ex.: 2.500.000 ou 2,5m)" autocomplete="off"><button class="b" data-a="gadd">Criar meta</button></div>';
  h+='<p class="note" style="margin-top:10px">Em "lançar depósitos", cada pessoa registra quanto já colocou e a barra soma todos. Os automáticos somam as colheitas da turma na semana e reiniciam na segunda.</p>';box.innerHTML=h}
-function saveGoals(list,con){if(!dbm||!uid)return;dbm.doc('goals/'+uid).set({nick:st.nick,goals:list,contrib:con||{}}).catch(function(e){if(e&&e.code==='invalid_argument'){canWrite=false;roomUI()}})}
+function saveGoals(list,con){if(!dbm||!uid)return;dbm.doc('goals/'+uid).set({nick:st.nick,goals:list,contrib:con||{}}).catch(function(e){if(e&&(e.code==='invalid_argument'||e.code==='PERMISSION_DENIED')){canWrite=false;roomUI()}})}
 function goalAct(el){var d=myDoc(goals)||{},list=(d.goals||[]).slice(),con=Object.assign({},d.contrib||{}),a=el.dataset.a,id=el.dataset.i;
  if(a==='gadd'){var k=$('gKind').value,tg=k==='n'?(parseInt(String($('gTarget').value).replace(/\D/g,''),10)||0):parseMoney($('gTarget').value);if(!(tg>0))return;var ti=$('gTitle').value.trim().slice(0,50)||(k==='n'?'Fazer '+tg+' colheitas':'Juntar '+$$(tg));list.push({id:'g'+Date.now(),k:k,target:tg,title:ti});saveGoals(list.slice(-6),con)}
  else if(a==='gdel'){delete con[id];saveGoals(list.filter(function(x){return x.id!==id}),con)}
@@ -897,7 +1010,7 @@ document.addEventListener('click',function(){if(!taxActive()||st.alarm)return;if
 setInterval(taxTick,1000);
 function initTax(){taxUI(false)}
 /* ===== MÓDULO 4: v0.9 ===== */
-var VERSION='1.2';
+var VERSION='1.3';
 st.amb=st.amb||[];st.gain=st.gain||{};st.dg=Object.assign({t:5},st.dg||{});st.fc=Object.assign({from:'18:00',to:'23:00'},st.fc||{});
 st.pg=Object.assign({target:0,now:0,auto:true},st.pg||{});st.prof=Object.assign({c:'#ff3b4a',f:'',a:'🌿'},st.prof||{});st.stat=st.stat||'on';
 st.evFired=st.evFired||{};st.sosSeen=st.sosSeen||{};st.split=Object.assign({total:'',mode:'eq',rows:[]},st.split||{});st.lang=st.lang||'pt';st.sub=st.sub||'turma';
@@ -999,7 +1112,7 @@ $('subTabs').addEventListener('click',function(e){var b=e.target.closest('[data-
 /* --- agenda --- */
 var evDocs=[],pollDocs=[],loanDocs=[];
 function needDb(box){if(roomState==='on')return false;box.innerHTML='<p class="note">'+(en()?'This section uses the shared room: see the notice in the Crew tab.':'Esta seção usa a sala compartilhada: veja o aviso na aba Turma.')+'</p>';return true}
-function saveDoc(col,obj){if(!dbm||!uid)return;obj.nick=st.nick;dbm.doc(col+'/'+uid).set(obj).catch(function(e){if(e&&e.code==='invalid_argument'){canWrite=false;roomUI()}})}
+function saveDoc(col,obj){if(!dbm||!uid)return;obj.nick=st.nick;dbm.doc(col+'/'+uid).set(obj).catch(function(e){if(e&&(e.code==='invalid_argument'||e.code==='PERMISSION_DENIED')){canWrite=false;roomUI()}})}
 function evAll(){var a=[];evDocs.forEach(function(d){(d.d.evs||[]).forEach(function(e){a.push({u:d.id,n:d.d.nick||'?',e:e})})});a.sort(function(x,y){return x.e.ts-y.e.ts});return a}
 function evUI(){var box=$('evBox');if(!box||guard(box)||needDb(box))return;var h=needNickMsg();
  if(st.nick&&canWrite)h+='<div class="inrow" style="flex-wrap:wrap;margin-top:0"><input type="text" id="evT" maxlength="50" placeholder="'+(en()?'Event (e.g. raid on Khaos’s base)':'Evento (ex.: assalto à base do Khaos)')+'" style="min-width:180px"><input type="datetime-local" id="evD"><select class="sel" id="evP"><option value="0">'+(en()?'Alert at the time':'Avisar na hora')+'</option><option value="5">5 min '+(en()?'before':'antes')+'</option><option value="10" selected>10 min '+(en()?'before':'antes')+'</option><option value="30">30 min '+(en()?'before':'antes')+'</option><option value="60">1 h '+(en()?'before':'antes')+'</option></select><button class="b" data-a="evadd">'+(en()?'Add':'Adicionar')+'</button></div>';
@@ -1075,7 +1188,7 @@ function subExtra2(){if(!dbm)return;
 
 /* --- INFO / changelog --- */
 var LOG=[
-{v:'1.2',pt:['Versão publicada no GitHub Pages: o site abre direto pelo endereço do GitHub, sem depender do Claude','Download da imagem do ranking direto no navegador','Aviso claro quando a turma ao vivo (sala, mural, metas, agenda, enquetes, agiota, SOS) não está disponível'],en:['Version published on GitHub Pages: the site opens straight from the GitHub address, without depending on Claude','Ranking image download straight in the browser','Clear notice when the live crew features (room, board, goals, agenda, polls, loan shark, SOS) are unavailable']},
+{v:'1.3',pt:['Turma online via Firebase Realtime Database (sala, ranking, mural, metas, agenda, enquetes, agiota, SOS)','Funciona no GitHub Pages sem Claude','ID local estável por browser; regras do RTDB controlam o acesso'],en:['Online crew via Firebase Realtime Database (room, ranking, board, goals, agenda, polls, loan shark, SOS)','Works on GitHub Pages without Claude','Stable local ID per browser; RTDB rules control access']},{v:'1.2',pt:['Versão publicada no GitHub Pages: o site abre direto pelo endereço do GitHub, sem depender do Claude','Download da imagem do ranking direto no navegador','Aviso claro quando a turma ao vivo (sala, mural, metas, agenda, enquetes, agiota, SOS) não está disponível'],en:['Version published on GitHub Pages: the site opens straight from the GitHub address, without depending on Claude','Ranking image download straight in the browser','Clear notice when the live crew features (room, board, goals, agenda, polls, loan shark, SOS) are unavailable']},
 {v:'1.1',pt:['Nova aba Renda passiva, com as sub-abas Maconha (a estufa de sempre, sem mudanças) e Cristal','Cristal: laboratório químico com timers do reator e do freezer, e alarme','Calculadora de quanto cada reagente rende, vendido cru ou virando cristal ou pó','Investimento e retorno do laboratório, com custo de pesquisa e compra de cada item','Roteiro para montar o laboratório e guia completo (preços, desbloqueio, reatores, onde construir, proteção e erros comuns)','Comparativo entre maconha e cristal'],en:['New Passive income tab, with Weed (the usual greenhouse, unchanged) and Crystal sub-tabs','Crystal: chemical lab with reactor and freezer timers, and an alarm','Calculator for what each reagent yields, sold raw or made into crystal or powder','Lab investment and payback, with research and buy cost for each item','Lab setup roadmap and full guide (prices, unlocks, reactors, where to build, protection and common mistakes)','Weed versus crystal comparison']},
 {v:'1.0',pt:['Novo ícone animado do imposto (GIF neon com saco de dinheiro, moedas e calculadora) na aba e nos cartões'],en:['New animated tax icon (neon GIF with a money bag, coins and a calculator) on the tab and cards']},
 {v:'0.9',pt:['Aba Info com o histórico de versões e o botão do tutorial','Tutorial guiado de 1 minuto no primeiro acesso','Idioma: botão para trocar entre português e inglês','Diário de emboscadas (Imposto): quem atacou, horário e os horários mais perigosos','Custo do atraso: quanto você deixa de ganhar por minuto com a colheita parada','Previsão do dia: ciclos e ganho de uma sessão, com e sem equipamentos','Meta diária de colheitas com sequência de dias','Gráficos de ganho (14 dias e 8 semanas) e meta pessoal com previsão','Sala dividida em sub-abas: Turma, Agenda, Enquetes, Agiota e Divisão','Agenda de eventos do clã com alarme para cada evento','Enquetes rápidas da turma','Status de cada um (online, ocupado, ausente) e perfil com avatar, cor e frase','Botão SOS que avisa todos com som e faixa vermelha','Agiota: empréstimos com 20% de juros e controle de pagamentos','Divisão de lucros por partes iguais ou por contribuição'],
@@ -1102,7 +1215,7 @@ var TOUR=[
 {t:'sala',pt:['Sala','Mostra as estufas da turma ao vivo, mural, metas, agenda, enquetes, agiota e divisão de lucros. Precisa abrir o link logado no Claude como Colaborador.'],en:['Crew','Shows the crew’s greenhouses live, plus board, goals, agenda, polls, loan shark and profit split. You need to open the link signed in to Claude as a Contributor.']},
 {t:'rank',pt:['Ranking','Quem colheu mais e ganhou mais na semana, com conquistas. Dá para gerar uma imagem para postar no Discord.'],en:['Ranking','Who harvested and earned the most this week, with achievements. You can generate an image to post on Discord.']},
 {t:'info',pt:['Info e dicas','Aqui ficam as novidades de cada versão. Dica: use a Mini janela para deixar o relógio no segundo monitor e o Não perturbar para silenciar à noite.'],en:['Info and tips','Each version’s news lives here. Tip: use the Mini window to keep the clock on a second monitor and Do not disturb to mute at night.']}];
-if(!IS_CLAUDE){TOUR[4].pt=['Sala','A turma ao vivo (estufas dos amigos, mural, metas, agenda, enquetes, agiota e SOS) precisa de um servidor e não está disponível nesta versão do site. Nesta aba você ainda usa a divisão de lucros.'];TOUR[4].en=['Crew','The live crew (friends’ greenhouses, board, goals, agenda, polls, loan shark and SOS) needs a server and is not available in this version of the site. In this tab you can still use the profit split.']}
+if(!IS_CLAUDE){TOUR[4].pt=['Sala','A turma liga ao Firebase em tempo quase real: estufas dos amigos, mural, metas, agenda, enquetes, agiota e SOS. Escolhe um nickname e entra.'];TOUR[4].en=['Crew','The crew connects to Firebase near real-time: friends’ greenhouses, board, goals, agenda, polls, loan shark and SOS. Pick a nickname and join.']}
 var tourI=0;
 function tourShow(){var s=TOUR[tourI],b=$('tour'),L=en()?s.en:s.pt;document.querySelectorAll('.tabs [data-tab]').forEach(function(x){x.classList.remove('tourhl')});
  if(s.t){showTab(s.t);var hb=document.querySelector('.tabs [data-tab="'+s.t+'"]');if(hb)hb.classList.add('tourhl')}
